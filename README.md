@@ -20,7 +20,9 @@ RAML 1.0: [`src/main/resources/api/helloworld.raml`](src/main/resources/api/hell
 ```
 pom.xml                              Maven build, Mule 4.9.0, Java 17, MUnit 2.3.13
 mule-artifact.json                   Mule application descriptor
-src/main/mule/test-api.xml           HTTPS listener (port 8082) + /helloworld flow
+src/main/mule/global.xml             All global config: properties, TLS, HTTPS listener
+src/main/mule/test-api.xml           /helloworld flow + logic sub-flow (no global config)
+src/main/resources/config.properties Host, port, keystore type/path/password
 src/main/resources/api/helloworld.raml
 src/main/resources/log4j2.xml
 src/test/munit/helloworld-test-suite.xml
@@ -30,7 +32,11 @@ scripts/generate-keystore.sh         Create a self-signed keystore for local run
 
 ## MUnit tests — 100% coverage
 
+Generate the keystore first (the TLS config in `global.xml` is loaded
+when the tests start, so it needs the keystore file to exist):
+
 ```sh
+./scripts/generate-keystore.sh
 mvn clean test
 ```
 
@@ -56,7 +62,8 @@ Prerequisites: JDK 17, Maven, and Anypoint Studio or the Mule runtime.
    ```
 
    This creates `src/main/resources/keystore.jks` with password `changeit`,
-   matching the TLS configuration in `src/main/mule/test-api.xml`.
+   matching the TLS configuration in `src/main/mule/global.xml` and the
+   values in `src/main/resources/config.properties`.
 
 2. Build and run:
 
@@ -79,8 +86,9 @@ Prerequisites: JDK 17, Maven, and Anypoint Studio or the Mule runtime.
 
 ## Notes
 
-- HTTPS is on port `8082`, host `0.0.0.0`.
-- Change the keystore password and use a real certificate in production.
+- HTTPS is on port `8082`, host `0.0.0.0` — set in
+  `src/main/resources/config.properties`, loaded by `global.xml`.
+  Change the keystore password there and use a real certificate in production.
 - No APIkit router is used, deliberately: APIkit would reject requests
   that do not match the RAML, whereas this API must return `OK` / `200`
   irrespective of the input. The RAML is the API contract/documentation.

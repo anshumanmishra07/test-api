@@ -2,27 +2,15 @@
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
       xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
       xmlns:http="http://www.mulesoft.org/schema/mule/http"
-      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
-        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
-        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
 
     <!--
-        HTTPS listener on port 8082.
-        The TLS keystore is NOT committed to git (see .gitignore and
-        scripts/generate-keystore.sh). Generate it before running:
-            ./scripts/generate-keystore.sh
-        It creates src/main/resources/keystore.jks with password "changeit".
-        Change the password in production.
+        All global configuration (HTTPS listener, TLS context and
+        configuration properties) lives in global.xml in this
+        folder. This file contains only the flows.
     -->
-    <tls:context name="TLS_Context" doc:name="TLS Context">
-        <tls:key-store type="jks" path="keystore.jks" keyPassword="changeit" password="changeit" />
-    </tls:context>
-
-    <http:listener-config name="HTTPS_Listener_config" doc:name="HTTPS Listener config" protocol="HTTPS">
-        <http:listener-connection host="0.0.0.0" port="8082" tlsContext="TLS_Context" />
-    </http:listener-config>
 
     <!--
         Single endpoint: /helloworld

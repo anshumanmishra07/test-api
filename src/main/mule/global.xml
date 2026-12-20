@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+
+    <!--
+        All global configuration lives here. No flow file defines
+        its own listener, TLS or other global config.
+        Values come from src/main/resources/config.properties.
+    -->
+    <configuration-properties doc:name="Configuration properties" file="config.properties" />
+
+    <!--
+        HTTPS / TLS.
+        The keystore is NOT committed to git (see .gitignore and
+        scripts/generate-keystore.sh). Generate it before running:
+            ./scripts/generate-keystore.sh
+        It creates src/main/resources/keystore.jks. Change the
+        password in config.properties in production, and use a
+        real certificate.
+    -->
+    <tls:context name="TLS_Context" doc:name="TLS Context">
+        <tls:key-store type="${tls.keystore.type}" path="${tls.keystore.path}" keyPassword="${tls.keystore.password}" password="${tls.keystore.password}" />
+    </tls:context>
+
+    <http:listener-config name="HTTPS_Listener_config" doc:name="HTTPS Listener config" protocol="HTTPS">
+        <http:listener-connection host="${http.host}" port="${http.port}" tlsContext="TLS_Context" />
+    </http:listener-config>
+
+</mule>

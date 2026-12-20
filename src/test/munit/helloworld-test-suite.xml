@@ -9,6 +9,7 @@
         http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
 
     <munit:config name="helloworld-test-suite.xml" doc:name="MUnit configuration" />
+    <import file="global.xml" doc:name="Import global config" />
     <import file="test-api.xml" doc:name="Import" />
 
     <!--
