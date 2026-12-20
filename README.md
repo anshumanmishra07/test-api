@@ -2,14 +2,83 @@
 
 A minimal MuleSoft (Mule 4) HTTPS API with a single endpoint.
 
-## Endpoint
+## Endpoints
 
 | Method | Path | Response |
 | ------ | ---- | -------- |
 | GET / POST / PUT / PATCH / DELETE | `/helloworld` | `200 OK`, plain-text body `OK` |
+| POST | `/employees/batch` | `202 ACCEPTED`, JSON `{"status":"ACCEPTED", ...}` — batch job runs in the background |
 
 Irrespective of the input — query parameters, headers, or body — the
-response is always `OK` with HTTP status code 200.
+`/helloworld` response is always `OK` with HTTP status code 200.
+
+## Employee batch upload — POST /employees/batch
+
+Upload a JSON array of employees, each with only two fields:
+
+```json
+[
+  { "empId": 101, "empName": "Anshuman" },
+  { "empId": 102, "empName": "Priya" }
+]
+```
+
+The array can be huge — millions of records. It is processed by a
+Mule Batch Job (`employeeBatchJob` in `src/main/mule/test-api.xml`),
+not loaded into memory as a whole:
+
+- The Batch Job splits the array into individual records and queues
+  them in blocks of `batch.block.size` (default **1000**, in
+  `config.properties`). Only one block is processed at a time, so
+  memory stays bounded no matter how many records arrive.
+- `maxFailedRecords="-1"`, so one bad record never stops the job.
+- The endpoint returns **202 ACCEPTED** as soon as the job starts.
+  The job runs asynchronously; when it finishes it logs a summary
+  (`loaded`, `successful`, `failed`, `total`).
+- Each record does one DB update:
+  `UPDATE employees SET emp_name = :empName WHERE emp_id = :empId`
+  Change the table / column names in `updateEmployeeRecordFlow` to
+  match your real table.
+
+### Failed records — error handling
+
+If a record's DB update fails, the per-record Try scope catches it,
+logs that record's `empId` at ERROR level, and moves on to the next
+record:
+
+```
+Failed to update employee empId=999, empName=Fails, error=...
+```
+
+To list every failed empId after a run, search the application log for
+`Failed to update employee`.
+
+### Database — placeholders only
+
+The DB connection is `Database_Config` in `src/main/mule/global.xml`,
+with all values as placeholders in `src/main/resources/config.properties`:
+
+```properties
+db.url=jdbc:postgresql://localhost:5432/<database>
+db.driver=org.postgresql.Driver
+db.user=<username>
+db.password=<password>
+```
+
+Fill in your actual DB host, database, username and password there.
+The PostgreSQL JDBC driver is included in `pom.xml` as a default —
+swap it for your DB's driver (e.g. MySQL, Oracle) and update
+`db.driver` / `db.url` to match. The DB is never touched by the
+MUnit tests: `db:update` is mocked there.
+
+Test it (once the DB values are filled in):
+
+```sh
+curl -k -X POST https://localhost:8082/employees/batch \
+  -H 'Content-Type: application/json' \
+  -d '[{"empId": 101, "empName": "Anshuman"}]'
+# {"status":"ACCEPTED","message":"Employee batch accepted for processing. ..."}
+```
 
 ## API specification
 
@@ -20,13 +89,15 @@ RAML 1.0: [`src/main/resources/api/helloworld.raml`](src/main/resources/api/hell
 ```
 pom.xml                              Maven build, Mule 4.9.0, Java 17, MUnit 2.3.13
 mule-artifact.json                   Mule application descriptor
-src/main/mule/global.xml             All global config: properties, TLS, HTTPS listener
-src/main/mule/test-api.xml           /helloworld flow + logic sub-flow (no global config)
-src/main/resources/config.properties Host, port, keystore type/path/password
+src/main/mule/global.xml             All global config: properties, TLS, HTTPS listener, Database config
+src/main/mule/test-api.xml           /helloworld flow + logic sub-flow, /employees/batch Batch Job + per-record DB update
+src/main/resources/config.properties Host, port, keystore type/path/password, DB placeholders, batch.block.size
 src/main/resources/api/helloworld.raml
 src/main/resources/log4j2.xml
 src/test/munit/helloworld-test-suite.xml
                                      MUnit tests (100% coverage, see below)
+src/test/munit/employee-batch-test-suite.xml
+                                     MUnit tests for the batch job (DB mocked)
 scripts/generate-keystore.sh         Create a self-signed keystore for local runs
 ```
 
@@ -48,29 +119,44 @@ The suite is in `src/test/munit/helloworld-test-suite.xml` and has three tests:
 
 Coverage is enforced in `pom.xml` (`munit-maven-plugin`): application, resource and flow coverage must all be 100%, otherwise the build fails (`failBuild=true`). Reports are generated in `target/site/munit/coverage/` (HTML/JSON) and printed to the console.
 
+The batch suite (`src/test/munit/employee-batch-test-suite.xml`) has three tests, all with `db:update` mocked so no real DB is needed:
+
+1. `updateEmployeeRecordFlow_success` — a record updates, `empId`/`empName` are saved.
+2. `updateEmployeeRecordFlow_dbError_logsFailedEmpId` — a mocked `DB:CONNECTIVITY` error is caught by on-error-continue and the failed `empId` is kept.
+3. `employeeBatchFlow_acceptsBatch` — a 2-record batch returns `ACCEPTED` (the Batch Job itself runs asynchronously, so this test asserts the 202 response, not per-record counts).
+
 Why the flow is split in two: MUnit does not start flow sources such as the HTTP listener, so the response logic lives in the `helloworldLogicFlow` sub-flow. Tests invoke `helloworldFlow` via `flow-ref`, which runs its `flow-ref` processor and the sub-flow's `set-payload` — the application's only two event processors — so coverage is 100%. The listener's error response still returns `OK` with HTTP 200 if the listener itself errors.
 
 ## Import into Anypoint Studio
 
-This is a Maven project. Use the Maven import, not the generic
-Eclipse "Existing Projects into Workspace" import — that one looks
-for a `.project` file, and this repo now also includes one
-(`.project`, `.classpath`, `.settings/`), so either should work,
-but the Maven route is the reliable one:
+This is a Maven project. In current Studio versions there is no
+separate "Maven-based Mule Project from pom.xml" option — that import
+is merged into **Anypoint Studio project from File System**. Do not
+use the "Archive file" import (it only extracts files into an
+existing project) and do not use **General > Existing Projects into
+Workspace** as a first choice.
 
-1. In Anypoint Studio: **File > Import…**
-2. Expand **Anypoint Studio** and select **Maven-based Mule Project
-   from pom.xml** (in Studio 7, under **Mule**).
-3. Browse to this project's `pom.xml` and select it.
-4. Check the project name is `test-api` and the Mule runtime is
-   **4.9.0** (or the closest 4.9.x runtime you have installed).
-5. Click **Finish** and let Studio download the dependencies.
-
-If you use **File > Import… > General > Existing Projects into
-Workspace** instead, point it at the project folder itself
-(the folder containing `pom.xml`) — not its parent folder — and
-make sure **Search for nested projects** / **Copy projects into
-workspace** are set as you need them.
+1. Download the repo as a zip from GitHub and extract it in Windows
+   Explorer (right-click the zip > **Extract All**). Watch out: the
+   zip extracts one level deep — the folder that contains `pom.xml`
+   is the *inner* `test-api-main` folder, not the outer one.
+2. In the extracted folder (the one containing `pom.xml`), delete
+   the Eclipse files `.project`, `.classpath` and the `.settings`
+   folder first (turn on **View > Show > Hidden items** to see
+   them). The copies in the repo were hand-written and can break
+   the import on newer Studio versions ("Could not create a
+   MuleProject"). Studio regenerates its own versions from
+   `pom.xml` on import.
+3. In Anypoint Studio: **File > Import…**
+4. Expand **Anypoint Studio** and select **Anypoint Studio project
+   from File System**, then **Next**.
+5. For the Project Root, browse to the extracted folder containing
+   `pom.xml`. Untick **Copy project into workspace** to import it
+   in place.
+6. Check the project name is `test-api` and the Mule runtime is
+   **4.9.0** (or the closest 4.9.x / newer runtime you have
+   installed — 4.10.3 EE also works for the import step).
+7. Click **Finish** and let Studio download the dependencies.
 
 1. Generate a self-signed keystore for local HTTPS (the keystore itself
    is intentionally **not** committed to git — it contains a private key):

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+    <munit:config name="employee-batch-test-suite.xml" doc:name="MUnit configuration" />
+    <import file="global.xml" doc:name="Import global config" />
+    <import file="test-api.xml" doc:name="Import" />
+
+    <!--
+        Tests for the employee batch job. The real DB is never
+        touched: db:update is mocked in every test.
+        Note: importing global.xml loads the Database_Config, but
+        the mocked db:update never opens a real connection, so
+        the placeholder db.url / db.user / db.password values in
+        config.properties are fine for tests.
+
+        The Batch Job itself runs asynchronously, so the batch
+        flow test only asserts the 202 ACCEPTED response returned
+        as soon as the job starts - it does not assert per-record
+        DB counts. The per-record update and its error handling
+        (failed empId logging) are tested directly on
+        updateEmployeeRecordFlow below.
+    -->
+
+    <munit:test name="updateEmployeeRecordFlow_success" description="DB update succeeds for a record">
+        <munit:behavior>
+            <munit-tools:mock-when processor="db:update" doc:name="Mock DB update success">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{'affectedRows': 1}]" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit:set-event doc:name="Set one employee record">
+                <munit:payload value="#[{'empId': 101, 'empName': 'Anshuman'}]" mediaType="application/json" />
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="updateEmployeeRecordFlow" doc:name="updateEmployeeRecordFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(101)]" doc:name="Assert empId saved" />
+            <munit-tools:assert-that expression="#[vars.employeeName]" is="#[MunitTools::equalTo('Anshuman')]" doc:name="Assert empName saved" />
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="updateEmployeeRecordFlow_dbError_logsFailedEmpId" description="DB failure does not stop the record - error is handled and empId is kept">
+        <munit:behavior>
+            <munit-tools:mock-when processor="db:update" doc:name="Mock DB update failure">
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="DB:CONNECTIVITY" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit:set-event doc:name="Set failing employee record">
+                <munit:payload value="#[{'empId': 999, 'empName': 'Fails'}]" mediaType="application/json" />
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="updateEmployeeRecordFlow" doc:name="updateEmployeeRecordFlow" />
+        </munit:execution>
+        <munit:validation>
+            <!--
+                on-error-continue in the flow logs the failed empId
+                at ERROR level and lets processing continue, so the
+                record's empId must still be available afterwards.
+            -->
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(999)]" doc:name="Assert failed empId kept" />
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="employeeBatchFlow_acceptsBatch" description="Batch flow returns 202 ACCEPTED for a small batch">
+        <munit:behavior>
+            <munit-tools:mock-when processor="db:update" doc:name="Mock DB update success">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[{'affectedRows': 1}]" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit:set-event doc:name="Set two employee records">
+                <munit:payload value="#[output application/json --- [{'empId': 101, 'empName': 'Anshuman'}, {'empId': 102, 'empName': 'Priya'}]]" mediaType="application/json" />
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="employeeBatchFlow" doc:name="employeeBatchFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('ACCEPTED')]" doc:name="Assert batch accepted" />
+        </munit:validation>
+    </munit:test>
+
+</mule>

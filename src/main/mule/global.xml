@@ -3,10 +3,12 @@
       xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
       xmlns:http="http://www.mulesoft.org/schema/mule/http"
       xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
         http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
-        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
 
     <!--
         All global configuration lives here. No flow file defines
@@ -31,5 +33,17 @@
     <http:listener-config name="HTTPS_Listener_config" doc:name="HTTPS Listener config" protocol="HTTPS">
         <http:listener-connection host="${http.host}" port="${http.port}" tlsContext="TLS_Context" />
     </http:listener-config>
+
+    <!--
+        Database connection for the employee batch job.
+        All values are placeholders in config.properties
+        (db.url, db.driver, db.user, db.password) - fill in your
+        actual DB host, database, username and password there.
+        Generic connection, so it works with any JDBC DB once the
+        matching driver is on the classpath (see pom.xml).
+    -->
+    <db:config name="Database_Config" doc:name="Database Config">
+        <db:generic-connection url="${db.url}" driverClassName="${db.driver}" user="${db.user}" password="${db.password}" />
+    </db:config>
 
 </mule>

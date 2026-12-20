@@ -5,6 +5,9 @@ description: >
   A minimal MuleSoft API with a single endpoint, /helloworld.
   Irrespective of the input (query parameters, headers or body),
   the endpoint always responds with "OK" and HTTP status code 200.
+  It also has /employees/batch: a streaming Batch Job that updates
+  employees in the database from a huge JSON array of
+  { empId, empName } records, logging every empId that fails.
 baseUri: https://localhost:8082
 protocols: [ HTTPS ]
 mediaType: text/plain
@@ -53,3 +56,43 @@ mediaType: text/plain
         body:
           text/plain:
             example: OK
+
+/employees/batch:
+  description: >
+    Upload a JSON array of employees for batch update in the DB.
+    Each record has only two fields: empId and empName.
+    The array can be huge (millions of records): it is processed
+    by a Batch Job in blocks (default 1000, see batch.block.size),
+    not loaded into memory as a whole. Returns 202 ACCEPTED as
+    soon as the job starts; the job runs asynchronously.
+    Any record whose DB update fails has its empId logged at
+    ERROR level ("Failed to update employee empId=...") and the
+    job continues with the next record.
+  post:
+    description: Start a batch update of employees.
+    body:
+      application/json:
+        type: array
+        items:
+          type: object
+          properties:
+            empId:
+              type: integer
+              description: Employee ID to update.
+            empName:
+              type: string
+              description: New employee name.
+        example: |
+          [
+            { "empId": 101, "empName": "Anshuman" },
+            { "empId": 102, "empName": "Priya" }
+          ]
+    responses:
+      202:
+        description: Batch accepted for processing.
+        body:
+          application/json:
+            example: |
+              { "status": "ACCEPTED", "message": "Employee batch accepted for processing. Records are updated in blocks; check the application log for failed employee IDs." }
+      500:
+        description: Batch could not be accepted.

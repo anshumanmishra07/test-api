@@ -29,6 +29,24 @@
             <classifier>mule-plugin</classifier>
         </dependency>
         <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-db-connector</artifactId>
+            <version>1.14.0</version>
+            <classifier>mule-plugin</classifier>
+        </dependency>
+        <!--
+            JDBC driver for the DB connector (default: PostgreSQL).
+            Swap this for your DB's driver, e.g. MySQL
+            com.mysql:mysql-connector-j, or Oracle
+            com.oracle.database.jdbc:ojdbc11, and update
+            db.driver / db.url in config.properties to match.
+        -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>42.7.3</version>
+        </dependency>
+        <dependency>
             <groupId>com.mulesoft.munit</groupId>
             <artifactId>munit-runner</artifactId>
             <version>${munit.version}</version>

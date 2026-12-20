@@ -2,14 +2,18 @@
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
       xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
       xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:batch="http://www.mulesoft.org/schema/mule/batch"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
-        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
 
     <!--
-        All global configuration (HTTPS listener, TLS context and
-        configuration properties) lives in global.xml in this
-        folder. This file contains only the flows.
+        All global configuration (HTTPS listener, TLS context,
+        configuration properties and the Database config) lives in
+        global.xml in this folder. This file contains only the flows.
     -->
 
     <!--
@@ -45,6 +49,106 @@
 
     <sub-flow name="helloworldLogicFlow" doc:name="helloworldLogicFlow">
         <set-payload value="OK" mimeType="text/plain" doc:name="Return OK" />
+    </sub-flow>
+
+    <!--
+        Employee batch upload: POST /employees/batch
+        Spec: src/main/resources/api/helloworld.raml
+
+        Input: a JSON array of employees, each with only two fields:
+            [{ "empId": 101, "empName": "Anshuman" }, ...]
+        The file / payload can be huge (millions of records), so it
+        is NOT collected, mapped or loaded into memory as a whole.
+
+        Streaming / batching, how it works:
+          * The HTTP listener hands the JSON array to the Batch Job
+            as a stream / iterable. The Batch Job splits it into
+            individual records and queues them in blocks of
+            ${batch.block.size} (default 1000, see config.properties).
+            Only one block is processed at a time, so memory stays
+            bounded no matter how many millions of records arrive.
+          * maxFailedRecords="-1" means one bad record never stops
+            the job: the rest of the file keeps processing.
+          * The flow returns 202 ACCEPTED as soon as the job has
+            started. The job itself runs asynchronously in the
+            background; check the application log for the
+            "Employee batch complete" summary when it finishes.
+
+        DB update: one UPDATE per record (see
+        updateEmployeeRecordFlow below). The table / column names
+        in the SQL are placeholders for your real table: change
+        "employees", "emp_name" and "emp_id" to match your DB.
+        Connection values are placeholders only, in
+        config.properties (db.url, db.driver, db.user, db.password)
+        and the Database_Config in global.xml.
+    -->
+    <flow name="employeeBatchFlow" doc:name="employeeBatchFlow">
+        <http:listener doc:name="Listener" config-ref="HTTPS_Listener_config" path="/employees/batch">
+            <http:response statusCode="202">
+                <http:headers><![CDATA[#[output application/java
+---
+{
+    "Content-Type": "application/json"
+}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="500">
+                <http:body><![CDATA[#[output application/json
+---
+{
+    status: "ERROR",
+    message: "Failed to accept employee batch: " ++ (error.description default "unknown error")
+}]]]></http:body>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Log batch received" message="Received employee batch upload, starting batch job" />
+        <batch:job jobName="employeeBatchJob" blockSize="${batch.block.size}" maxFailedRecords="-1" doc:name="Batch Job">
+            <batch:process-records>
+                <batch:step name="UpdateEmployeeStep" acceptPolicy="ALL" doc:name="UpdateEmployeeStep">
+                    <flow-ref name="updateEmployeeRecordFlow" doc:name="updateEmployeeRecordFlow" />
+                </batch:step>
+            </batch:process-records>
+            <batch:on-complete>
+                <logger level="INFO" doc:name="Log batch complete" message="Employee batch complete: loaded=#[payload.loadedRecords], successful=#[payload.successfulRecords], failed=#[payload.failedRecords], total=#[payload.totalRecords]. Failed empIds were logged as ERROR during processing - search the log for 'Failed to update employee'." />
+            </batch:on-complete>
+        </batch:job>
+        <set-payload value="#[output application/json --- {status: 'ACCEPTED', message: 'Employee batch accepted for processing. Records are updated in blocks; check the application log for failed employee IDs.'}]" mimeType="application/json" doc:name="Return 202 ACCEPTED" />
+    </flow>
+
+    <!--
+        Per-record DB update, called once per employee by the
+        Batch Job step above. Payload is a single record:
+            { "empId": 101, "empName": "Anshuman" }
+
+        Error handling: the DB update is inside a Try scope.
+        If it fails for a record (bad empId, DB down, constraint
+        violation, ...), on-error-continue logs that record's
+        empId at ERROR level and the job moves on to the next
+        record. Nothing is swallowed silently: every failed
+        empId appears in the application log as:
+            Failed to update employee empId=..., empName=..., error=...
+        To find all failures after a run, grep the log for
+        "Failed to update employee".
+
+        empId / empName are saved to variables first, because
+        db:update replaces the payload with its own result
+        (affectedRows), so payload.empId would no longer be
+        available in the loggers after the update.
+    -->
+    <sub-flow name="updateEmployeeRecordFlow" doc:name="updateEmployeeRecordFlow">
+        <set-variable variableName="employeeId" value="#[payload.empId]" doc:name="Save empId" />
+        <set-variable variableName="employeeName" value="#[payload.empName]" doc:name="Save empName" />
+        <try doc:name="Try update employee">
+            <db:update doc:name="Update employee" config-ref="Database_Config">
+                <db:sql><![CDATA[UPDATE employees SET emp_name = :empName WHERE emp_id = :empId]]></db:sql>
+                <db:input-parameters><![CDATA[#[{'empId': vars.employeeId, 'empName': vars.employeeName}]]]></db:input-parameters>
+            </db:update>
+            <logger level="INFO" doc:name="Log updated employee" message="Updated employee empId=#[vars.employeeId]" />
+            <error-handler>
+                <on-error-continue type="ANY" doc:name="Log failed empId">
+                    <logger level="ERROR" doc:name="Log failed empId" message="Failed to update employee empId=#[vars.employeeId], empName=#[vars.employeeName], error=#[error.description]" />
+                </on-error-continue>
+            </error-handler>
+        </try>
     </sub-flow>
 
 </mule>
