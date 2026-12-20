@@ -10,6 +10,7 @@
 
     <munit:config name="helloworld-test-suite.xml" doc:name="MUnit configuration" />
     <import file="global.xml" doc:name="Import global config" />
+    <import file="common-error-handler.xml" doc:name="Import common error handler" />
     <import file="test-api.xml" doc:name="Import" />
 
     <!--

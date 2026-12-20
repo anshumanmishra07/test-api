@@ -16,6 +16,10 @@
         All global configuration lives here. No flow file defines
         its own listener, TLS or other global config.
         Values come from src/main/resources/config.properties.
+        Error handling needs no new config of its own: the
+        Database_Config and SFTP_Config below are the configs
+        the common error handler in common-error-handler.xml
+        uses, and it references them by name.
     -->
     <configuration-properties doc:name="Configuration properties" file="config.properties" />
 
@@ -56,7 +60,7 @@
         actual SFTP host, port, username and password there.
         Failed empIds are appended, one per line, to the file at
         sftp.failed.file.path (see writeFailedEmpIdToSftpFlow
-        in test-api.xml).
+        in common-error-handler.xml).
     -->
     <sftp:config name="SFTP_Config" doc:name="SFTP Config">
         <sftp:connection host="${sftp.host}" port="${sftp.port}" username="${sftp.user}" password="${sftp.password}" workingDir="${sftp.working.dir}" />

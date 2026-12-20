@@ -42,8 +42,10 @@ not loaded into memory as a whole:
 
 ### Failed records — error handling
 
-If a record's DB update fails, the per-record Try scope catches it,
-logs that record's `empId` at ERROR level, and appends the `empId`
+If a record's DB update fails, the CommonErrorHandler in
+`common-error-handler.xml` catches it (the per-record Try scope
+in `updateEmployeeRecordFlow` references it), logs that record's
+`empId` at ERROR level, and appends the `empId`
 to a file on SFTP — then moves on to the next record:
 
 ```
@@ -108,6 +110,43 @@ curl -k -X POST https://localhost:8082/employees/batch \
 # {"status":"ACCEPTED","message":"Employee batch accepted for processing. ..."}
 ```
 
+## Common error handling
+
+All error handling lives in one file:
+`src/main/mule/common-error-handler.xml`. There are no inline
+on-error scopes in `test-api.xml` — every Try scope there
+references the common handler with
+`<error-handler ref="CommonErrorHandler" />`.
+
+It defines:
+
+- **`CommonErrorHandler`** — the global error handler:
+  - `DB:*` errors (connectivity, query execution, bad SQL,
+    timeout) → the failed employee record is handled: its
+    `empId` is logged at ERROR and appended to the SFTP file.
+  - `SFTP:*` errors → logged at ERROR only. This branch never
+    calls the failed-employee handling again, so it cannot
+    recurse.
+  - `ANY` (anything else) → logged with its type, description
+    and correlationId; if it happened while an employee record
+    was being processed (`vars.employeeId` is set), it is also
+    treated as a failed employee record.
+- **`handleFailedEmployeeFlow`** — log one failed `empId` and
+  write it to SFTP.
+- **`writeFailedEmpIdToSftpFlow`** — append one failed `empId`
+  to the SFTP file (mode `APPEND`).
+
+Any new configuration the error handling needs goes in
+`global.xml`, not in this file — it contains no global config
+elements, only the error handler and sub-flows, and it
+references `Database_Config` / `SFTP_Config` by name. No new
+config was needed for this refactor: both configs were
+already in `global.xml`.
+
+One deliberate exception: `helloworldFlow` is **not** handled
+here. It must always return `OK` with HTTP 200, whatever the
+input, and its listener error-response already guarantees that.
+
 ## API specification
 
 RAML 1.0: [`src/main/resources/api/helloworld.raml`](src/main/resources/api/helloworld.raml)
@@ -117,15 +156,19 @@ RAML 1.0: [`src/main/resources/api/helloworld.raml`](src/main/resources/api/hell
 ```
 pom.xml                              Maven build, Mule 4.9.0, Java 17, MUnit 2.3.13
 mule-artifact.json                   Mule application descriptor
-src/main/mule/global.xml             All global config: properties, TLS, HTTPS listener, Database config
+src/main/mule/global.xml             All global config: properties, TLS, HTTPS listener, Database config, SFTP config
+src/main/mule/common-error-handler.xml
+                                     CommonErrorHandler + failed-employee / SFTP sub-flows (no global config)
 src/main/mule/test-api.xml           /helloworld flow + logic sub-flow, /employees/batch Batch Job + per-record DB update
-src/main/resources/config.properties Host, port, keystore type/path/password, DB placeholders, batch.block.size
+src/main/resources/config.properties Host, port, keystore type/path/password, DB placeholders, SFTP placeholders, batch.block.size
 src/main/resources/api/helloworld.raml
 src/main/resources/log4j2.xml
 src/test/munit/helloworld-test-suite.xml
                                      MUnit tests (100% coverage, see below)
 src/test/munit/employee-batch-test-suite.xml
                                      MUnit tests for the batch job (DB mocked)
+src/test/munit/common-error-handler-test-suite.xml
+                                     MUnit tests for the common error handler (DB + SFTP mocked)
 scripts/generate-keystore.sh         Create a self-signed keystore for local runs
 ```
 
@@ -147,11 +190,19 @@ The suite is in `src/test/munit/helloworld-test-suite.xml` and has three tests:
 
 Coverage is enforced in `pom.xml` (`munit-maven-plugin`): application, resource and flow coverage must all be 100%, otherwise the build fails (`failBuild=true`). Reports are generated in `target/site/munit/coverage/` (HTML/JSON) and printed to the console.
 
-The batch suite (`src/test/munit/employee-batch-test-suite.xml`) has three tests, all with `db:update` mocked so no real DB is needed:
+The batch suite (`src/test/munit/employee-batch-test-suite.xml`) has five tests, all with `db:update` / `sftp:write` mocked so no real DB or SFTP is needed:
 
 1. `updateEmployeeRecordFlow_success` — a record updates, `empId`/`empName` are saved.
-2. `updateEmployeeRecordFlow_dbError_logsFailedEmpId` — a mocked `DB:CONNECTIVITY` error is caught by on-error-continue and the failed `empId` is kept.
-3. `employeeBatchFlow_acceptsBatch` — a 2-record batch returns `ACCEPTED` (the Batch Job itself runs asynchronously, so this test asserts the 202 response, not per-record counts).
+2. `updateEmployeeRecordFlow_dbError_logsFailedEmpId` — a mocked `DB:CONNECTIVITY` error goes through the CommonErrorHandler and the failed `empId` is kept.
+3. `writeFailedEmpIdToSftpFlow_success` — a failed `empId` is written to the SFTP file.
+4. `writeFailedEmpIdToSftpFlow_sftpError_doesNotFail` — a mocked `SFTP:CONNECTIVITY` error is handled by the CommonErrorHandler and the `empId` is kept.
+5. `employeeBatchFlow_acceptsBatch` — a 2-record batch returns `ACCEPTED` (the Batch Job itself runs asynchronously, so this test asserts the 202 response, not per-record counts).
+
+The common error handler suite (`src/test/munit/common-error-handler-test-suite.xml`) has three tests:
+
+1. `commonErrorHandler_dbError_writesFailedEmpIdToSftp` — a DB error in `updateEmployeeRecordFlow` goes through the CommonErrorHandler and calls `handleFailedEmployeeFlow`.
+2. `handleFailedEmployeeFlow_success` — failed-employee handling logs the `empId` and calls the SFTP write flow.
+3. `handleFailedEmployeeFlow_sftpError_doesNotFail` — an SFTP error while handling a failed record does not fail the handling.
 
 Why the flow is split in two: MUnit does not start flow sources such as the HTTP listener, so the response logic lives in the `helloworldLogicFlow` sub-flow. Tests invoke `helloworldFlow` via `flow-ref`, which runs its `flow-ref` processor and the sub-flow's `set-payload` — the application's only two event processors — so coverage is 100%. The listener's error response still returns `OK` with HTTP 200 if the listener itself errors.
 

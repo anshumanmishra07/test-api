@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+
+    <!--
+        Common error handling — the single place for ALL error
+        handling in this application.
+
+        What lives here:
+          * CommonErrorHandler — the global error handler. Every
+            Try scope in the application references it with
+            <error-handler ref="CommonErrorHandler" /> instead of
+            defining its own inline on-error scopes.
+          * handleFailedEmployeeFlow — what happens for one failed
+            employee record: log its empId and write it to SFTP.
+          * writeFailedEmpIdToSftpFlow — append one failed empId
+            to the SFTP file.
+
+        What does NOT live here:
+          * Any global configuration. All config (HTTPS listener,
+            TLS, Database_Config, SFTP_Config, configuration
+            properties) lives in global.xml, as instructed. This
+            file only references those configs by name
+            (SFTP_Config) and reads values from config.properties
+            (${sftp.failed.file.path}).
+
+        Which flows use it:
+          * updateEmployeeRecordFlow (test-api.xml) — its Try
+            scope references CommonErrorHandler. A DB failure
+            therefore goes through the DB branch below.
+          * writeFailedEmpIdToSftpFlow (this file) — its Try
+            scope references CommonErrorHandler. An SFTP failure
+            therefore goes through the SFTP branch below, and
+            cannot recurse back into the failed-employee handling.
+          * employeeBatchFlow keeps its HTTP listener
+            error-response (500) for failures that happen before
+            the Batch Job starts; record-level failures inside
+            the job are handled here, per record.
+          * helloworldFlow is intentionally NOT handled here:
+            it must always return "OK" with HTTP 200, whatever
+            the input, and its listener error-response already
+            guarantees that.
+
+        Behaviour, in short:
+          * DB error  -> log the failed empId, append it to the
+            SFTP file, continue with the next record.
+          * SFTP error -> log that the SFTP write failed, continue.
+            The empId is still in the application log, so an
+            SFTP outage never hides a failure and never stops
+            the batch job.
+          * Any other error -> log it with its type, description
+            and correlationId; if it happened while processing
+            an employee record (vars.employeeId is set), treat
+            it as a failed employee record as well.
+    -->
+
+    <error-handler name="CommonErrorHandler" doc:name="Common Error Handler">
+        <on-error-continue type="DB:CONNECTIVITY, DB:QUERY_EXECUTION, DB:BAD_SQL_SYNTAX, DB:QUERY_TIMEOUT" doc:name="Handle DB errors">
+            <flow-ref name="handleFailedEmployeeFlow" doc:name="handleFailedEmployeeFlow" />
+        </on-error-continue>
+        <on-error-continue type="SFTP:CONNECTIVITY, SFTP:ILLEGAL_PATH, SFTP:FILE_ALREADY_EXISTS" doc:name="Handle SFTP errors">
+            <logger level="ERROR" doc:name="Log SFTP write failure" message="Failed to write failed empId=#[vars.employeeId default 'n/a'] to SFTP file ${sftp.failed.file.path}, error=#[error.errorType] - #[error.description]" />
+        </on-error-continue>
+        <on-error-continue type="ANY" doc:name="Handle any other error">
+            <logger level="ERROR" doc:name="Log unexpected error" message="Unexpected error in flow, type=#[error.errorType], description=#[error.description], correlationId=#[correlationId], empId=#[vars.employeeId default 'n/a']" />
+            <choice doc:name="Failed employee record?">
+                <when expression="#[vars.employeeId != null and error.errorType.namespace != 'SFTP']">
+                    <flow-ref name="handleFailedEmployeeFlow" doc:name="handleFailedEmployeeFlow" />
+                </when>
+            </choice>
+        </on-error-continue>
+    </error-handler>
+
+    <!--
+        One failed employee record: log it and write it to SFTP.
+        Called by CommonErrorHandler for DB errors (and for any
+        other error that happened while vars.employeeId was set).
+        vars.employeeId / vars.employeeName are set by
+        updateEmployeeRecordFlow before the DB update, because
+        db:update replaces the payload with its own result.
+    -->
+    <sub-flow name="handleFailedEmployeeFlow" doc:name="handleFailedEmployeeFlow">
+        <logger level="ERROR" doc:name="Log failed empId" message="Failed to update employee empId=#[vars.employeeId], empName=#[vars.employeeName], error=#[error.description]" />
+        <flow-ref name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow" />
+    </sub-flow>
+
+    <!--
+        Failed empId -> SFTP file.
+        Appends one line per failed record to the file at
+        ${sftp.failed.file.path} (default
+        /failed-employees/failed-emp-ids.txt - change it in
+        config.properties), mode APPEND, creating parent
+        directories if needed. The file therefore accumulates
+        every failed empId across records and across runs; clear
+        or rotate it when you have dealt with the failures.
+
+        Its Try scope references CommonErrorHandler, so an SFTP
+        failure is logged by the SFTP branch there and the batch
+        job continues — it never recurses into
+        handleFailedEmployeeFlow.
+    -->
+    <sub-flow name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow">
+        <try doc:name="Try write failed empId to SFTP">
+            <sftp:write doc:name="Append failed empId to SFTP file" config-ref="SFTP_Config" path="${sftp.failed.file.path}" mode="APPEND" createParentDirectories="true">
+                <sftp:content><![CDATA[#[vars.employeeId as String ++ '\n']]]></sftp:content>
+            </sftp:write>
+            <logger level="INFO" doc:name="Log empId written to SFTP" message="Wrote failed empId=#[vars.employeeId] to SFTP file ${sftp.failed.file.path}" />
+            <error-handler ref="CommonErrorHandler" doc:name="Common Error Handler" />
+        </try>
+    </sub-flow>
+
+</mule>

@@ -10,6 +10,7 @@
 
     <munit:config name="employee-batch-test-suite.xml" doc:name="MUnit configuration" />
     <import file="global.xml" doc:name="Import global config" />
+    <import file="common-error-handler.xml" doc:name="Import common error handler" />
     <import file="test-api.xml" doc:name="Import" />
 
     <!--
@@ -69,8 +70,8 @@
         </munit:execution>
         <munit:validation>
             <!--
-                on-error-continue in the flow logs the failed empId
-                at ERROR level, writes it to the SFTP file, and lets
+                CommonErrorHandler logs the failed empId at
+                ERROR level, writes it to the SFTP file, and lets
                 processing continue, so the record's empId must
                 still be available afterwards.
             -->
@@ -85,7 +86,11 @@
                     <munit-tools:payload value="#['']" />
                 </munit-tools:then-return>
             </munit-tools:mock-when>
-            <set-variable variableName="employeeId" value="777" doc:name="Set failed empId" />
+            <munit:set-event doc:name="Set failed empId">
+                <munit:variables>
+                    <munit:variable variableName="employeeId" value="777" />
+                </munit:variables>
+            </munit:set-event>
         </munit:behavior>
         <munit:execution>
             <flow-ref name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow" />
@@ -102,15 +107,19 @@
                     <munit-tools:error typeId="SFTP:CONNECTIVITY" />
                 </munit-tools:then-return>
             </munit-tools:mock-when>
-            <set-variable variableName="employeeId" value="888" doc:name="Set failed empId" />
+            <munit:set-event doc:name="Set failed empId">
+                <munit:variables>
+                    <munit:variable variableName="employeeId" value="888" />
+                </munit:variables>
+            </munit:set-event>
         </munit:behavior>
         <munit:execution>
             <flow-ref name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow" />
         </munit:execution>
         <munit:validation>
             <!--
-                on-error-continue in the flow logs the SFTP
-                failure at ERROR level and lets processing
+                The SFTP branch of CommonErrorHandler logs the
+                SFTP failure at ERROR level and lets processing
                 continue, so the empId must still be available
                 afterwards (and it is still in the app log).
             -->

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+    <munit:config name="common-error-handler-test-suite.xml" doc:name="MUnit configuration" />
+    <import file="global.xml" doc:name="Import global config" />
+    <import file="common-error-handler.xml" doc:name="Import common error handler" />
+    <import file="test-api.xml" doc:name="Import" />
+
+    <!--
+        Tests for the common error handler. No real DB or SFTP
+        is touched: db:update and sftp:write are mocked in
+        every test. The handler is exercised through
+        updateEmployeeRecordFlow (DB error path) and directly
+        through handleFailedEmployeeFlow / writeFailedEmpIdToSftpFlow.
+    -->
+
+    <munit:test name="commonErrorHandler_dbError_writesFailedEmpIdToSftp" description="DB error goes through the common handler: failed empId is kept for the SFTP write">
+        <munit:behavior>
+            <munit-tools:mock-when processor="db:update" doc:name="Mock DB update failure">
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="DB:CONNECTIVITY" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="sftp:write" doc:name="Mock SFTP write success">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#['']" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit:set-event doc:name="Set failing employee record">
+                <munit:payload value="#[{'empId': 999, 'empName': 'Fails'}]" mediaType="application/json" />
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="updateEmployeeRecordFlow" doc:name="updateEmployeeRecordFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(999)]" doc:name="Assert failed empId kept" />
+            <munit-tools:verify-call processor="mule:flow-ref" doc:name="Verify common handler called handleFailedEmployeeFlow" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="name" whereValue="#['handleFailedEmployeeFlow']" />
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="handleFailedEmployeeFlow_success" description="Failed employee handling logs the empId and writes it to SFTP">
+        <munit:behavior>
+            <munit-tools:mock-when processor="sftp:write" doc:name="Mock SFTP write success">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#['']" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit:set-event doc:name="Set failed employee vars">
+                <munit:variables>
+                    <munit:variable variableName="employeeId" value="777" />
+                    <munit:variable variableName="employeeName" value="Fails" />
+                </munit:variables>
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="handleFailedEmployeeFlow" doc:name="handleFailedEmployeeFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(777)]" doc:name="Assert empId kept" />
+            <munit-tools:verify-call processor="mule:flow-ref" doc:name="Verify SFTP write flow was called" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="name" whereValue="#['writeFailedEmpIdToSftpFlow']" />
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="handleFailedEmployeeFlow_sftpError_doesNotFail" description="SFTP failure while handling a failed record does not fail the handling">
+        <munit:behavior>
+            <munit-tools:mock-when processor="sftp:write" doc:name="Mock SFTP write failure">
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SFTP:CONNECTIVITY" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit:set-event doc:name="Set failed employee vars">
+                <munit:variables>
+                    <munit:variable variableName="employeeId" value="888" />
+                    <munit:variable variableName="employeeName" value="Fails" />
+                </munit:variables>
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="handleFailedEmployeeFlow" doc:name="handleFailedEmployeeFlow" />
+        </munit:execution>
+        <munit:validation>
+            <!--
+                The SFTP branch of CommonErrorHandler logs the
+                SFTP failure and continues, so the empId must
+                still be available afterwards.
+            -->
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(888)]" doc:name="Assert empId kept" />
+        </munit:validation>
+    </munit:test>
+
+</mule>
