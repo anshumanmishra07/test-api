@@ -1,0 +1,55 @@
+#%RAML 1.0
+title: test-api
+version: v1
+description: >
+  A minimal MuleSoft API with a single endpoint, /helloworld.
+  Irrespective of the input (query parameters, headers or body),
+  the endpoint always responds with "OK" and HTTP status code 200.
+baseUri: https://localhost:8082
+protocols: [ HTTPS ]
+mediaType: text/plain
+
+/helloworld:
+  description: >
+    Hello World endpoint. Any request to this endpoint returns
+    the plain-text body "OK" with HTTP 200, regardless of input.
+  get:
+    description: Return "OK" with HTTP 200.
+    responses:
+      200:
+        description: OK
+        body:
+          text/plain:
+            example: OK
+  post:
+    description: Return "OK" with HTTP 200, ignoring the request body.
+    responses:
+      200:
+        description: OK
+        body:
+          text/plain:
+            example: OK
+  put:
+    description: Return "OK" with HTTP 200, ignoring the request body.
+    responses:
+      200:
+        description: OK
+        body:
+          text/plain:
+            example: OK
+  patch:
+    description: Return "OK" with HTTP 200, ignoring the request body.
+    responses:
+      200:
+        description: OK
+        body:
+          text/plain:
+            example: OK
+  delete:
+    description: Return "OK" with HTTP 200.
+    responses:
+      200:
+        description: OK
+        body:
+          text/plain:
+            example: OK

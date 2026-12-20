@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+
+    <!--
+        HTTPS listener on port 8082.
+        The TLS keystore is NOT committed to git (see .gitignore and
+        scripts/generate-keystore.sh). Generate it before running:
+            ./scripts/generate-keystore.sh
+        It creates src/main/resources/keystore.jks with password "changeit".
+        Change the password in production.
+    -->
+    <tls:context name="TLS_Context" doc:name="TLS Context">
+        <tls:key-store type="jks" path="keystore.jks" keyPassword="changeit" password="changeit" />
+    </tls:context>
+
+    <http:listener-config name="HTTPS_Listener_config" doc:name="HTTPS Listener config" protocol="HTTPS">
+        <http:listener-connection host="0.0.0.0" port="8082" tlsContext="TLS_Context" />
+    </http:listener-config>
+
+    <!--
+        Single endpoint: /helloworld
+        Spec: src/main/resources/api/helloworld.raml
+        Irrespective of the input (query parameters, headers, body,
+        or HTTP method), the response is always the plain-text body
+        "OK" with HTTP status code 200.
+    -->
+    <flow name="helloworldFlow" doc:name="helloworldFlow">
+        <http:listener doc:name="Listener" config-ref="HTTPS_Listener_config" path="/helloworld">
+            <http:response statusCode="200">
+                <http:headers><![CDATA[#[output application/java
+---
+{
+    "Content-Type": "text/plain"
+}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="200">
+                <http:body><![CDATA[#[output text/plain
+---
+"OK"]]]></http:body>
+            </http:error-response>
+        </http:listener>
+        <set-payload value="OK" mimeType="text/plain" doc:name="Return OK" />
+        <error-handler>
+            <on-error-continue enableNotifications="false" logException="false" doc:name="Always return OK">
+                <set-payload value="OK" mimeType="text/plain" doc:name="Return OK on error" />
+            </on-error-continue>
+        </error-handler>
+    </flow>
+
+</mule>

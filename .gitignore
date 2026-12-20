@@ -1,0 +1,6 @@
+target/
+*.jar
+# TLS keystore contains a private key - never commit it.
+src/main/resources/keystore.jks
+*.jks
+*.p12
