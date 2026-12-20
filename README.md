@@ -50,9 +50,27 @@ Coverage is enforced in `pom.xml` (`munit-maven-plugin`): application, resource 
 
 Why the flow is split in two: MUnit does not start flow sources such as the HTTP listener, so the response logic lives in the `helloworldLogicFlow` sub-flow. Tests invoke `helloworldFlow` via `flow-ref`, which runs its `flow-ref` processor and the sub-flow's `set-payload` — the application's only two event processors — so coverage is 100%. The listener's error response still returns `OK` with HTTP 200 if the listener itself errors.
 
-## Run it
+## Import into Anypoint Studio
 
-Prerequisites: JDK 17, Maven, and Anypoint Studio or the Mule runtime.
+This is a Maven project. Use the Maven import, not the generic
+Eclipse "Existing Projects into Workspace" import — that one looks
+for a `.project` file, and this repo now also includes one
+(`.project`, `.classpath`, `.settings/`), so either should work,
+but the Maven route is the reliable one:
+
+1. In Anypoint Studio: **File > Import…**
+2. Expand **Anypoint Studio** and select **Maven-based Mule Project
+   from pom.xml** (in Studio 7, under **Mule**).
+3. Browse to this project's `pom.xml` and select it.
+4. Check the project name is `test-api` and the Mule runtime is
+   **4.9.0** (or the closest 4.9.x runtime you have installed).
+5. Click **Finish** and let Studio download the dependencies.
+
+If you use **File > Import… > General > Existing Projects into
+Workspace** instead, point it at the project folder itself
+(the folder containing `pom.xml`) — not its parent folder — and
+make sure **Search for nested projects** / **Copy projects into
+workspace** are set as you need them.
 
 1. Generate a self-signed keystore for local HTTPS (the keystore itself
    is intentionally **not** committed to git — it contains a private key):
