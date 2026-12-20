@@ -4,11 +4,13 @@
       xmlns:http="http://www.mulesoft.org/schema/mule/http"
       xmlns:batch="http://www.mulesoft.org/schema/mule/batch"
       xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
         http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
         http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
-        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
 
     <!--
         All global configuration (HTTPS listener, TLS context,
@@ -108,7 +110,7 @@
                 </batch:step>
             </batch:process-records>
             <batch:on-complete>
-                <logger level="INFO" doc:name="Log batch complete" message="Employee batch complete: loaded=#[payload.loadedRecords], successful=#[payload.successfulRecords], failed=#[payload.failedRecords], total=#[payload.totalRecords]. Failed empIds were logged as ERROR during processing - search the log for 'Failed to update employee'." />
+                <logger level="INFO" doc:name="Log batch complete" message="Employee batch complete: loaded=#[payload.loadedRecords], successful=#[payload.successfulRecords], failed=#[payload.failedRecords], total=#[payload.totalRecords]. Failed empIds were logged as ERROR during processing and appended to the SFTP file ${sftp.failed.file.path} - search the log for 'Failed to update employee'." />
             </batch:on-complete>
         </batch:job>
         <set-payload value="#[output application/json --- {status: 'ACCEPTED', message: 'Employee batch accepted for processing. Records are updated in blocks; check the application log for failed employee IDs.'}]" mimeType="application/json" doc:name="Return 202 ACCEPTED" />
@@ -122,12 +124,16 @@
         Error handling: the DB update is inside a Try scope.
         If it fails for a record (bad empId, DB down, constraint
         violation, ...), on-error-continue logs that record's
-        empId at ERROR level and the job moves on to the next
-        record. Nothing is swallowed silently: every failed
+        empId at ERROR level AND appends the empId to a file on
+        SFTP (see writeFailedEmpIdToSftpFlow below - one empId
+        per line, mode APPEND, so the file accumulates failures
+        across records and runs). The job then moves on to the
+        next record. Nothing is swallowed silently: every failed
         empId appears in the application log as:
             Failed to update employee empId=..., empName=..., error=...
         To find all failures after a run, grep the log for
-        "Failed to update employee".
+        "Failed to update employee", or read the SFTP file at
+        ${sftp.failed.file.path} (see config.properties).
 
         empId / empName are saved to variables first, because
         db:update replaces the payload with its own result
@@ -144,8 +150,45 @@
             </db:update>
             <logger level="INFO" doc:name="Log updated employee" message="Updated employee empId=#[vars.employeeId]" />
             <error-handler>
-                <on-error-continue type="ANY" doc:name="Log failed empId">
+                <on-error-continue type="ANY" doc:name="Log failed empId and write to SFTP">
                     <logger level="ERROR" doc:name="Log failed empId" message="Failed to update employee empId=#[vars.employeeId], empName=#[vars.employeeName], error=#[error.description]" />
+                    <flow-ref name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow" />
+                </on-error-continue>
+            </error-handler>
+        </try>
+    </sub-flow>
+
+    <!--
+        Failed empId -> SFTP file.
+        Called from updateEmployeeRecordFlow when a record's DB
+        update fails. Appends one line per failed record to the
+        file at ${sftp.failed.file.path} (default
+        /failed-employees/failed-emp-ids.txt - change it in
+        config.properties), mode APPEND, creating parent
+        directories if needed. The file therefore accumulates
+        every failed empId across records and across runs; clear
+        or rotate it when you have dealt with the failures.
+
+        SFTP connection values are placeholders only, in
+        config.properties (sftp.host, sftp.port, sftp.user,
+        sftp.password, sftp.working.dir) and the SFTP_Config in
+        global.xml - fill in your actual host, port, username
+        and password there.
+
+        The SFTP write is itself wrapped in a Try scope: if the
+        SFTP server is down, that failure is logged at ERROR and
+        does NOT stop the batch job or hide the original DB
+        error - the empId is still in the application log.
+    -->
+    <sub-flow name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow">
+        <try doc:name="Try write failed empId to SFTP">
+            <sftp:write doc:name="Append failed empId to SFTP file" config-ref="SFTP_Config" path="${sftp.failed.file.path}" mode="APPEND" createParentDirectories="true">
+                <sftp:content><![CDATA[#[vars.employeeId as String ++ '\n']]]></sftp:content>
+            </sftp:write>
+            <logger level="INFO" doc:name="Log empId written to SFTP" message="Wrote failed empId=#[vars.employeeId] to SFTP file ${sftp.failed.file.path}" />
+            <error-handler>
+                <on-error-continue type="ANY" doc:name="Log SFTP write failure">
+                    <logger level="ERROR" doc:name="Log SFTP write failure" message="Failed to write failed empId=#[vars.employeeId] to SFTP file ${sftp.failed.file.path}, error=#[error.description]" />
                 </on-error-continue>
             </error-handler>
         </try>

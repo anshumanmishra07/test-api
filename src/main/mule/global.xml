@@ -4,11 +4,13 @@
       xmlns:http="http://www.mulesoft.org/schema/mule/http"
       xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
       xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
         http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
         http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
-        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
 
     <!--
         All global configuration lives here. No flow file defines
@@ -45,5 +47,19 @@
     <db:config name="Database_Config" doc:name="Database Config">
         <db:generic-connection url="${db.url}" driverClassName="${db.driver}" user="${db.user}" password="${db.password}" />
     </db:config>
+
+    <!--
+        SFTP connection for the failed-employee file.
+        All values are placeholders in config.properties
+        (sftp.host, sftp.port, sftp.user, sftp.password,
+        sftp.working.dir, sftp.failed.file.path) - fill in your
+        actual SFTP host, port, username and password there.
+        Failed empIds are appended, one per line, to the file at
+        sftp.failed.file.path (see writeFailedEmpIdToSftpFlow
+        in test-api.xml).
+    -->
+    <sftp:config name="SFTP_Config" doc:name="SFTP Config">
+        <sftp:connection host="${sftp.host}" port="${sftp.port}" username="${sftp.user}" password="${sftp.password}" workingDir="${sftp.working.dir}" />
+    </sftp:config>
 
 </mule>

@@ -43,15 +43,43 @@ not loaded into memory as a whole:
 ### Failed records — error handling
 
 If a record's DB update fails, the per-record Try scope catches it,
-logs that record's `empId` at ERROR level, and moves on to the next
-record:
+logs that record's `empId` at ERROR level, and appends the `empId`
+to a file on SFTP — then moves on to the next record:
 
 ```
 Failed to update employee empId=999, empName=Fails, error=...
 ```
 
-To list every failed empId after a run, search the application log for
-`Failed to update employee`.
+The SFTP file is at `sftp.failed.file.path` (default
+`/failed-employees/failed-emp-ids.txt`), one `empId` per line,
+appended in mode `APPEND`, so it accumulates failures across
+records and across runs. Clear or rotate it once you have dealt
+with the failures.
+
+To list every failed empId after a run, read that SFTP file, or
+search the application log for `Failed to update employee`.
+
+If the SFTP server itself is down, that failure is also logged at
+ERROR (`Failed to write failed empId=... to SFTP file ...`) and
+does **not** stop the batch job — the empId is still in the app log.
+
+### SFTP — placeholders only
+
+The SFTP connection is `SFTP_Config` in `src/main/mule/global.xml`,
+with all values as placeholders in `src/main/resources/config.properties`:
+
+```properties
+sftp.host=<host>
+sftp.port=22
+sftp.user=<username>
+sftp.password=<password>
+sftp.working.dir=/
+sftp.failed.file.path=/failed-employees/failed-emp-ids.txt
+```
+
+Fill in your actual SFTP host, port, username and password there.
+The SFTP write is mocked in the MUnit tests, so no real SFTP
+server is needed to run them.
 
 ### Database — placeholders only
 

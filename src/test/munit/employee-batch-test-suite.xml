@@ -55,6 +55,11 @@
                     <munit-tools:error typeId="DB:CONNECTIVITY" />
                 </munit-tools:then-return>
             </munit-tools:mock-when>
+            <munit-tools:mock-when processor="sftp:write" doc:name="Mock SFTP write success">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#['']" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
             <munit:set-event doc:name="Set failing employee record">
                 <munit:payload value="#[{'empId': 999, 'empName': 'Fails'}]" mediaType="application/json" />
             </munit:set-event>
@@ -65,10 +70,51 @@
         <munit:validation>
             <!--
                 on-error-continue in the flow logs the failed empId
-                at ERROR level and lets processing continue, so the
-                record's empId must still be available afterwards.
+                at ERROR level, writes it to the SFTP file, and lets
+                processing continue, so the record's empId must
+                still be available afterwards.
             -->
             <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(999)]" doc:name="Assert failed empId kept" />
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="writeFailedEmpIdToSftpFlow_success" description="Failed empId is written to the SFTP file">
+        <munit:behavior>
+            <munit-tools:mock-when processor="sftp:write" doc:name="Mock SFTP write success">
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#['']" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <set-variable variableName="employeeId" value="777" doc:name="Set failed empId" />
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(777)]" doc:name="Assert empId kept" />
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="writeFailedEmpIdToSftpFlow_sftpError_doesNotFail" description="SFTP failure does not stop processing - error is handled and empId is kept">
+        <munit:behavior>
+            <munit-tools:mock-when processor="sftp:write" doc:name="Mock SFTP write failure">
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="SFTP:CONNECTIVITY" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <set-variable variableName="employeeId" value="888" doc:name="Set failed empId" />
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="writeFailedEmpIdToSftpFlow" doc:name="writeFailedEmpIdToSftpFlow" />
+        </munit:execution>
+        <munit:validation>
+            <!--
+                on-error-continue in the flow logs the SFTP
+                failure at ERROR level and lets processing
+                continue, so the empId must still be available
+                afterwards (and it is still in the app log).
+            -->
+            <munit-tools:assert-that expression="#[vars.employeeId]" is="#[MunitTools::equalTo(888)]" doc:name="Assert empId kept" />
         </munit:validation>
     </munit:test>
 

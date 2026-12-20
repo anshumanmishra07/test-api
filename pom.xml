@@ -34,6 +34,12 @@
             <version>1.14.0</version>
             <classifier>mule-plugin</classifier>
         </dependency>
+        <dependency>
+            <groupId>org.mule.connectors</groupId>
+            <artifactId>mule-sftp-connector</artifactId>
+            <version>1.6.0</version>
+            <classifier>mule-plugin</classifier>
+        </dependency>
         <!--
             JDBC driver for the DB connector (default: PostgreSQL).
             Swap this for your DB's driver, e.g. MySQL

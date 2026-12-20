@@ -66,7 +66,8 @@ mediaType: text/plain
     not loaded into memory as a whole. Returns 202 ACCEPTED as
     soon as the job starts; the job runs asynchronously.
     Any record whose DB update fails has its empId logged at
-    ERROR level ("Failed to update employee empId=...") and the
+    ERROR level ("Failed to update employee empId=...") and
+    appended to a file on SFTP, one empId per line, and the
     job continues with the next record.
   post:
     description: Start a batch update of employees.
