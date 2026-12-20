@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+    <munit:config name="helloworld-test-suite.xml" doc:name="MUnit configuration" />
+    <import file="test-api.xml" doc:name="Import" />
+
+    <!--
+        Coverage: these tests exercise every event processor in the
+        application, so MUnit coverage is 100%:
+          * helloworldFlow: flow-ref to helloworldLogicFlow
+          * helloworldLogicFlow: set-payload "OK"
+        The HTTP listener is a flow source, not an event processor:
+        MUnit does not start it. Tests invoke helloworldFlow via
+        flow-ref instead, which runs the flow's processors.
+        Run with: mvn clean test
+        The build fails unless application, resource and flow
+        coverage are all 100% (see pom.xml).
+    -->
+
+    <munit:test name="helloworldFlowTest" description="helloworldFlow returns OK with no input">
+        <munit:execution>
+            <flow-ref name="helloworldFlow" doc:name="helloworldFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('OK')]" doc:name="Assert payload is OK" />
+            <munit-tools:verify-call processor="mule:flow-ref" doc:name="Verify helloworldLogicFlow was called" times="1">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute attributeName="name" whereValue="#['helloworldLogicFlow']" />
+                </munit-tools:with-attributes>
+            </munit-tools:verify-call>
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="helloworldFlow_withArbitraryInput_returnsOK" description="helloworldFlow returns OK irrespective of the input">
+        <munit:behavior>
+            <munit:set-event doc:name="Set arbitrary input">
+                <munit:payload value="#[output application/json --- {'anything': true, 'ignored': 'input'}]" mediaType="application/json" />
+                <munit:attributes value="#[{method: 'POST', queryParams: {foo: 'bar'}, headers: {'X-Test': 'ignored'}, uriParams: {}}]" />
+            </munit:set-event>
+        </munit:behavior>
+        <munit:execution>
+            <flow-ref name="helloworldFlow" doc:name="helloworldFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('OK')]" doc:name="Assert payload is OK" />
+        </munit:validation>
+    </munit:test>
+
+    <munit:test name="helloworldLogicFlowTest" description="helloworldLogicFlow returns OK directly">
+        <munit:execution>
+            <flow-ref name="helloworldLogicFlow" doc:name="helloworldLogicFlow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('OK')]" doc:name="Assert payload is OK" />
+        </munit:validation>
+    </munit:test>
+
+</mule>

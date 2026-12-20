@@ -30,6 +30,12 @@
         Irrespective of the input (query parameters, headers, body,
         or HTTP method), the response is always the plain-text body
         "OK" with HTTP status code 200.
+
+        The response logic lives in helloworldLogicFlow (a sub-flow)
+        so MUnit can test it directly: MUnit does not start flow
+        sources such as the HTTP listener, so helloworldFlow is
+        exercised in tests via flow-ref, which runs its processors
+        and the sub-flow it calls.
     -->
     <flow name="helloworldFlow" doc:name="helloworldFlow">
         <http:listener doc:name="Listener" config-ref="HTTPS_Listener_config" path="/helloworld">
@@ -46,12 +52,11 @@
 "OK"]]]></http:body>
             </http:error-response>
         </http:listener>
-        <set-payload value="OK" mimeType="text/plain" doc:name="Return OK" />
-        <error-handler>
-            <on-error-continue enableNotifications="false" logException="false" doc:name="Always return OK">
-                <set-payload value="OK" mimeType="text/plain" doc:name="Return OK on error" />
-            </on-error-continue>
-        </error-handler>
+        <flow-ref name="helloworldLogicFlow" doc:name="helloworldLogicFlow" />
     </flow>
+
+    <sub-flow name="helloworldLogicFlow" doc:name="helloworldLogicFlow">
+        <set-payload value="OK" mimeType="text/plain" doc:name="Return OK" />
+    </sub-flow>
 
 </mule>

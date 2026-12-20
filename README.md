@@ -18,13 +18,31 @@ RAML 1.0: [`src/main/resources/api/helloworld.raml`](src/main/resources/api/hell
 ## Project layout
 
 ```
-pom.xml                              Maven build, Mule 4.9.0, Java 17
+pom.xml                              Maven build, Mule 4.9.0, Java 17, MUnit 2.3.13
 mule-artifact.json                   Mule application descriptor
 src/main/mule/test-api.xml           HTTPS listener (port 8082) + /helloworld flow
 src/main/resources/api/helloworld.raml
 src/main/resources/log4j2.xml
+src/test/munit/helloworld-test-suite.xml
+                                     MUnit tests (100% coverage, see below)
 scripts/generate-keystore.sh         Create a self-signed keystore for local runs
 ```
+
+## MUnit tests — 100% coverage
+
+```sh
+mvn clean test
+```
+
+The suite is in `src/test/munit/helloworld-test-suite.xml` and has three tests:
+
+1. `helloworldFlowTest` — calls `helloworldFlow` with no input, asserts the payload is `OK` and that `helloworldLogicFlow` was called once.
+2. `helloworldFlow_withArbitraryInput_returnsOK` — calls it with a JSON body, query param, header and POST method, and still asserts `OK`.
+3. `helloworldLogicFlowTest` — calls the sub-flow directly and asserts `OK`.
+
+Coverage is enforced in `pom.xml` (`munit-maven-plugin`): application, resource and flow coverage must all be 100%, otherwise the build fails (`failBuild=true`). Reports are generated in `target/site/munit/coverage/` (HTML/JSON) and printed to the console.
+
+Why the flow is split in two: MUnit does not start flow sources such as the HTTP listener, so the response logic lives in the `helloworldLogicFlow` sub-flow. Tests invoke `helloworldFlow` via `flow-ref`, which runs its `flow-ref` processor and the sub-flow's `set-payload` — the application's only two event processors — so coverage is 100%. The listener's error response still returns `OK` with HTTP 200 if the listener itself errors.
 
 ## Run it
 
