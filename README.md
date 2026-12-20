@@ -140,23 +140,19 @@ Workspace** as a first choice.
    Explorer (right-click the zip > **Extract All**). Watch out: the
    zip extracts one level deep — the folder that contains `pom.xml`
    is the *inner* `test-api-main` folder, not the outer one.
-2. In the extracted folder (the one containing `pom.xml`), delete
-   the Eclipse files `.project`, `.classpath` and the `.settings`
-   folder first (turn on **View > Show > Hidden items** to see
-   them). The copies in the repo were hand-written and can break
-   the import on newer Studio versions ("Could not create a
-   MuleProject"). Studio regenerates its own versions from
-   `pom.xml` on import.
-3. In Anypoint Studio: **File > Import…**
-4. Expand **Anypoint Studio** and select **Anypoint Studio project
+2. In Anypoint Studio: **File > Import…**
+3. Expand **Anypoint Studio** and select **Anypoint Studio project
    from File System**, then **Next**.
-5. For the Project Root, browse to the extracted folder containing
+4. For the Project Root, browse to the extracted folder containing
    `pom.xml`. Untick **Copy project into workspace** to import it
    in place.
-6. Check the project name is `test-api` and the Mule runtime is
+5. Check the project name is `test-api` and the Mule runtime is
    **4.9.0** (or the closest 4.9.x / newer runtime you have
    installed — 4.10.3 EE also works for the import step).
-7. Click **Finish** and let Studio download the dependencies.
+6. Click **Finish** and let Studio download the dependencies.
+   Studio generates its own `.project`, `.classpath` and
+   `.settings/` from `pom.xml` — those files are intentionally
+   not in the repo (see `.gitignore`).
 
 1. Generate a self-signed keystore for local HTTPS (the keystore itself
    is intentionally **not** committed to git — it contains a private key):

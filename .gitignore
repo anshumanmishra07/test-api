@@ -4,3 +4,10 @@ target/
 src/main/resources/keystore.jks
 *.jks
 *.p12
+# Eclipse / Anypoint Studio project files are generated locally
+# from pom.xml on import - never commit them. Hand-written
+# versions of these files broke the Studio import, so they
+# were removed from the repo.
+.project
+.classpath
+.settings/
